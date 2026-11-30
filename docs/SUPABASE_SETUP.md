@@ -79,18 +79,31 @@ pnpm test:cloud
 
 ## GitHub Pages 正式部署
 
-Repository：`Ray625/recover`，正式網址：`https://ray625.github.io/recover/`。
+Repository：`Ray625/lifelog`，正式網址：`https://ray625.github.io/lifelog/`。
 
 - `.github/workflows/deploy.yml` 在 push 至 `main` 時自動部署，也可在 Actions 手動執行。
 - CI 使用 Node.js 22、pnpm 9.15.9，執行 `pnpm install --frozen-lockfile` 及 `pnpm run build`（包含 TypeScript 檢查）。目前本機 Node.js 20.20.2 也符合 package.json 的版本要求。
 - Repository Secrets 必須有 `VITE_SUPABASE_URL` 與 `VITE_SUPABASE_PUBLISHABLE_KEY`；缺少任一設定會停止建置。公開金鑰會編入前端，不可填 secret／service_role key。
-- `APP_BASE` 依 Repository 名稱設為 `/recover/`；Vite、hash router、PWA manifest 的 start_url／scope 與 service worker 路徑沿用此 base。
+- `APP_BASE` 依 Repository 名稱設為 `/lifelog/`；Vite、hash router、PWA manifest 的 start_url／scope 與 service worker 路徑沿用此 base。
 - Pages 僅上傳 `dist`，不會上傳 `.env.local`。
 
 Supabase Dashboard → Authentication → URL Configuration：
 
-- Site URL：`https://ray625.github.io/recover/`
-- Redirect URLs：`https://ray625.github.io/recover/#/account`
+- Site URL：`https://ray625.github.io/lifelog/`
+- Redirect URLs：`https://ray625.github.io/lifelog/#/account`
 - 若保留本機開發，繼續保留 `http://localhost:5173/#/account`。
 
-Auth 程式依目前 origin 與 pathname 建立回跳網址，因此會保留 `/recover/` 子路徑。正式確認信與重設密碼仍須在部署後用同一瀏覽器實際驗收。
+Auth 程式依目前 origin 與 pathname 建立回跳網址，因此會保留 `/lifelog/` 子路徑。正式確認信與重設密碼仍須在部署後用同一瀏覽器實際驗收。
+
+
+### LifeLog 改名切換
+
+在 GitHub Repository Settings → General 將 Repository name 從 `recover` 改為 `lifelog`，並更新本機 origin：
+
+```sh
+git remote set-url origin https://github.com/Ray625/lifelog.git
+```
+
+Workflow 會自動使用新的 Repository 名稱。更新 Supabase 的正式 Site URL 與 Redirect URLs 後，再部署本次名稱修改。
+
+瀏覽器儲存 key 保留原值，避免改名造成既有登入、本機紀錄或主題設定遺失。尚未同步的本機資料請先匯出備份；已安裝的舊 PWA 可能需由新網址重新加入主畫面。
