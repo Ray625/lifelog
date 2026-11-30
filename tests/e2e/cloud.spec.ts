@@ -121,6 +121,7 @@ async function login(page: Page, email = 'a@example.test') {
 }
 async function add(page: Page) {
   await page.getByRole('button', { name: '快速紀錄' }).click()
+  await page.getByRole('dialog').getByLabel('重量(kg)', { exact: true }).fill('10')
   await page.getByRole('dialog').getByRole('button', { name: '儲存', exact: true }).click()
 }
 
@@ -195,12 +196,12 @@ test('offline account edits survive reload and sync to a second device', async (
       .getByTestId('workout-card')
       .getByRole('button', { name: /^完成 / })
       .click()
-    await expect.poll(() => state.documents.get(A)?.data.workouts[0]?.completed).toBe(false)
+    await expect.poll(() => state.documents.get(A)?.data.workouts[0]?.completed).toBe(true)
     await page.getByRole('button', { name: '同步', exact: true }).click()
     await page.getByRole('link', { name: '日曆', exact: true }).click()
     await expect(
       page.getByTestId('workout-card').getByRole('button', { name: /^完成 / }),
-    ).toHaveAttribute('aria-pressed', 'false')
+    ).toHaveAttribute('aria-pressed', 'true')
   } finally {
     await second.close()
   }
@@ -342,8 +343,8 @@ test('lost save response and edits during upload are reconciled without data los
     ),
   )
   expect(cache.dirty).toBe(true)
-  expect(cache.pendingWrite.data.workouts[0].completed).toBe(true)
-  expect(cache.data.workouts[0].completed).toBe(false)
+  expect(cache.pendingWrite.data.workouts[0].completed).toBe(false)
+  expect(cache.data.workouts[0].completed).toBe(true)
   const remote = state.documents.get(A)!
   remote.data = {
     workouts: remote.data.workouts,
@@ -354,7 +355,7 @@ test('lost save response and edits during upload are reconciled without data los
   release()
   await expect
     .poll(() => state.documents.get(A)?.data.workouts[0]?.completed, { timeout: 15000 })
-    .toBe(false)
+    .toBe(true)
   expect(state.documents.get(A)?.data.workouts).toHaveLength(1)
   await page.getByRole('link', { name: '帳戶', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: '已同步' })).toBeVisible()
@@ -363,7 +364,7 @@ test('lost save response and edits during upload are reconciled without data los
   await page.getByRole('link', { name: '日曆', exact: true }).click()
   await expect(record.getByRole('button', { name: /^完成 / })).toHaveAttribute(
     'aria-pressed',
-    'false',
+    'true',
   )
 })
 
@@ -496,4 +497,42 @@ test('leaving with pending changes is protected until the upload is confirmed', 
     return event.defaultPrevented
   })
   expect(blockedAfterSync).toBe(false)
+})
+
+test('saved workout order syncs and cloud list changes cancel an open order draft', async ({
+  page,
+  context,
+}) => {
+  const state = backend()
+  await mock(context, state)
+  await page.goto('/')
+  await login(page)
+  await page.getByRole('link', { name: '日曆', exact: true }).click()
+  for (let i = 0; i < 3; i++) await add(page)
+  await expect.poll(() => state.documents.get(A)?.data.workouts.length).toBe(3)
+  const original = state.documents.get(A)!.data.workouts.map((workout) => workout.id)
+  await page.getByRole('button', { name: '當日選單', exact: true }).click()
+  await page.getByRole('button', { name: '編輯順序', exact: true }).click()
+  await page.getByRole('button', { name: '拖曳 啞鈴臥推' }).first().press('ArrowDown')
+  await page
+    .getByRole('group', { name: '編輯順序', exact: true })
+    .getByRole('button', { name: '儲存', exact: true })
+    .click()
+  await expect
+    .poll(() => state.documents.get(A)?.data.workouts.map((workout) => workout.id))
+    .toEqual([original[1], original[0], original[2]])
+  await page.getByRole('button', { name: '當日選單', exact: true }).click()
+  await page.getByRole('button', { name: '編輯順序', exact: true }).click()
+  await page.getByRole('button', { name: '拖曳 啞鈴臥推' }).first().press('ArrowDown')
+  const remote = state.documents.get(A)!
+  remote.data = structuredClone(remote.data)
+  remote.data.workouts.pop()
+  remote.revision++
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.getByRole('group', { name: '編輯順序', exact: true })).toHaveCount(0)
+  await expect(page.getByTestId('workout-card')).toHaveCount(2)
+  expect(state.documents.get(A)?.data.workouts.map((workout) => workout.id)).toEqual([
+    original[1],
+    original[0],
+  ])
 })

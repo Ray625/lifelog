@@ -13,13 +13,11 @@ const store = useFitnessStore()
 const { isDarkMode, toggleDarkMode } = useTheme()
 const query = ref('')
 const edit = ref<{
-  kind: 'category' | 'exercise'
   id?: string
   name: string
   categoryId: string
-  color: string
 }>()
-const deletion = ref<{ kind: 'category' | 'exercise'; id: string; name: string }>()
+const deletion = ref<{ id: string; name: string }>()
 const error = ref('')
 const imported = ref<FitnessData>()
 watch(
@@ -32,7 +30,16 @@ watch(
   },
 )
 const visible = computed(() =>
-  store.data.categories
+  [
+    ...store.fixedCategories,
+    ...store.data.categories
+      .filter(
+        (c) =>
+          !store.fixedCategories.some((fixed) => fixed.id === c.id) &&
+          store.data.exercises.some((e) => e.categoryId === c.id),
+      )
+      .map((c) => ({ ...c, name: `待分類（${c.name}）` })),
+  ]
     .map((c) => ({
       ...c,
       exercises: store.data.exercises.filter(
@@ -43,24 +50,16 @@ const visible = computed(() =>
     }))
     .filter((c) => !query.value || c.name.includes(query.value) || c.exercises.length),
 )
-function open(kind: 'category' | 'exercise', id?: string, categoryId = '') {
+function open(id?: string, categoryId = '') {
   error.value = ''
-  const item =
-    kind === 'category'
-      ? store.data.categories.find((c) => c.id === id)
-      : store.data.exercises.find((e) => e.id === id)
+  const item = store.data.exercises.find((e) => e.id === id)
+  const currentCategory = item?.categoryId ?? categoryId
   edit.value = {
-    kind,
     id,
     name: item?.name ?? '',
-    categoryId:
-      kind === 'exercise'
-        ? (store.data.exercises.find((e) => e.id === id)?.categoryId ??
-          categoryId ??
-          store.data.categories[0]?.id ??
-          '')
-        : '',
-    color: store.data.categories.find((c) => c.id === id)?.color ?? '#c88c68',
+    categoryId: store.fixedCategories.some((c) => c.id === currentCategory)
+      ? currentCategory
+      : store.fixedCategories[0]!.id,
   }
 }
 function save() {
@@ -71,50 +70,29 @@ function save() {
     error.value = '請輸入名稱'
     return
   }
-  if (form.kind === 'exercise' && !store.data.categories.some((c) => c.id === form.categoryId)) {
+  if (!store.fixedCategories.some((c) => c.id === form.categoryId)) {
     error.value = '請選擇分類'
-    return
-  }
-  const ok = store.mutate((d) => {
-    if (form.kind === 'category') {
-      const c = d.categories.find((c) => c.id === form.id)
-      if (c) {
-        c.name = name
-        c.color = form.color
-      } else d.categories.push({ id: createId(), name, color: form.color })
-    } else {
-      const e = d.exercises.find((e) => e.id === form.id)
-      if (e) {
-        e.name = name
-        e.categoryId = form.categoryId
-      } else d.exercises.push({ id: createId(), name, categoryId: form.categoryId })
-    }
-  })
-  if (ok) {
-    edit.value = undefined
-    store.message = '已儲存'
-  } else error.value = store.error
-}
-function requestDelete(kind: 'category' | 'exercise', id: string, name: string) {
-  error.value = ''
-  if (kind === 'category' && store.data.exercises.some((e) => e.categoryId === id)) {
-    error.value = '請先將動作移至其他分類'
-    return
-  }
-  deletion.value = { kind, id, name }
-}
-function remove() {
-  const item = deletion.value
-  if (!item) return
-  if (item.kind === 'category' && store.data.exercises.some((e) => e.categoryId === item.id)) {
-    error.value = '請先將動作移至其他分類'
-    deletion.value = undefined
     return
   }
   if (
     store.mutate((d) => {
-      if (item.kind === 'category') d.categories = d.categories.filter((c) => c.id !== item.id)
-      else d.exercises = d.exercises.filter((e) => e.id !== item.id)
+      const exercise = d.exercises.find((e) => e.id === form.id)
+      if (exercise) {
+        exercise.name = name
+        exercise.categoryId = form.categoryId
+      } else d.exercises.push({ id: createId(), name, categoryId: form.categoryId })
+    })
+  ) {
+    edit.value = undefined
+    store.message = '已儲存'
+  } else error.value = store.error
+}
+function remove() {
+  const item = deletion.value
+  if (!item) return
+  if (
+    store.mutate((d) => {
+      d.exercises = d.exercises.filter((e) => e.id !== item.id)
     })
   ) {
     deletion.value = undefined
@@ -164,12 +142,7 @@ function importData() {
       </template>
     </PageHeader>
     <section class="stack" aria-label="分類與動作管理">
-      <div class="row between">
-        <h2>分類與動作</h2>
-        <button type="button" class="ui-button ui-button--secondary" @click="open('category')">
-          新增分類
-        </button>
-      </div>
+      <h2>分類與動作</h2>
       <label class="sr-only" for="exercise-search">搜尋動作或分類</label
       ><input id="exercise-search" v-model="query" type="search" placeholder="搜尋動作或分類" />
       <p v-if="error" role="alert" class="error">{{ error }}</p>
@@ -181,37 +154,27 @@ function importData() {
               store.data.exercises.filter((e) => e.categoryId === c.id).length
             }}</span>
           </h3>
-          <ActionMenu
-            :label="`${c.name}分類選單`"
-            :items="[
-              { label: '編輯', action: () => open('category', c.id) },
-              {
-                label: '刪除',
-                action: () => requestDelete('category', c.id, c.name),
-                danger: true,
-              },
-            ]"
-          />
         </div>
         <div v-for="e in c.exercises" :key="e.id" class="exercise-row row between">
           <span>{{ e.name }}</span
           ><ActionMenu
             :label="`${e.name}動作選單`"
             :items="[
-              { label: '編輯', action: () => open('exercise', e.id) },
+              { label: '編輯', action: () => open(e.id) },
               {
                 label: '刪除',
-                action: () => requestDelete('exercise', e.id, e.name),
+                action: () => (deletion = { id: e.id, name: e.name }),
                 danger: true,
               },
             ]"
           />
         </div>
         <button
+          v-if="store.fixedCategories.some((fixed) => fixed.id === c.id)"
           type="button"
           class="add-exercise"
           :aria-label="`在${c.name}新增動作`"
-          @click="open('exercise', undefined, c.id)"
+          @click="open(undefined, c.id)"
         >
           ＋ 新增動作
         </button>
@@ -236,21 +199,19 @@ function importData() {
     <FixedModal
       v-if="edit"
       panel-tag="form"
-      :label="`${edit.id ? '編輯' : '新增'}${edit.kind === 'category' ? '分類' : '動作'}`"
+      :label="`${edit.id ? '編輯' : '新增'}動作`"
       @close="edit = undefined"
       @submit="save"
       ><template #header
-        ><h2>{{ edit.id ? '編輯' : '新增' }}{{ edit.kind === 'category' ? '分類' : '動作' }}</h2>
+        ><h2>{{ edit.id ? '編輯' : '新增' }}動作</h2>
         <button type="button" class="icon-button" aria-label="關閉" @click="edit = undefined">
           ×
         </button></template
       ><template #body
         ><label class="field">名稱<input v-model="edit.name" required maxlength="80" /></label
-        ><label v-if="edit.kind === 'category'" class="field"
-          >顏色<input v-model="edit.color" type="color" /></label
-        ><label v-else class="field"
+        ><label class="field"
           >分類<select v-model="edit.categoryId" aria-label="分類" required>
-            <option v-for="c in store.data.categories" :key="c.id" :value="c.id">
+            <option v-for="c in store.fixedCategories" :key="c.id" :value="c.id">
               {{ c.name }}
             </option>
           </select></label
@@ -262,7 +223,7 @@ function importData() {
     >
     <ConfirmDialog
       v-if="deletion"
-      :title="deletion.kind === 'category' ? '刪除分類' : '刪除動作'"
+      title="刪除動作"
       :message="deletion.name"
       confirm-label="刪除"
       tone="danger"

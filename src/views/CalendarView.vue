@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { useBodyScrollLock } from '@/composables/useBodyScrollLock'
+import Sortable from 'sortablejs'
+import { useWorkoutOrderStore } from '@/stores/workoutOrder'
 import { useFitnessStore } from '@/stores/fitness'
 import { localDate, type Workout } from '@/domain/fitness'
 import ActionMenu from '@/components/common/ActionMenu.vue'
@@ -10,54 +11,67 @@ import FixedModal from '@/components/common/FixedModal.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import WorkoutEditor from '@/components/fitness/WorkoutEditor.vue'
 const store = useFitnessStore()
-const month = ref(store.selectedDate.slice(0, 7))
-const recordsExpanded = ref(false)
-const expandButton = ref<HTMLButtonElement>()
+const order = useWorkoutOrderStore()
 const recordsList = ref<HTMLElement>()
-const recordsPanel = ref<HTMLElement>()
-const recordsAnchor = ref<HTMLElement>()
-const recordsAnimating = ref(false)
-const placeholderHeight = ref(0)
-let panelAnimation: Animation | undefined
-let disposed = false
-useBodyScrollLock(recordsExpanded)
-onBeforeUnmount(() => {
-  disposed = true
-  panelAnimation?.cancel()
-})
-async function toggleRecords() {
-  if (recordsAnimating.value || !recordsPanel.value || !recordsAnchor.value) return
-  recordsAnimating.value = true
-  const opening = !recordsExpanded.value
-  if (opening) {
-    placeholderHeight.value = recordsPanel.value.getBoundingClientRect().height
-    recordsExpanded.value = true
-    await nextTick()
-    if (recordsList.value) recordsList.value.scrollTop = 0
-  }
-  if (disposed || !recordsPanel.value || !recordsAnchor.value) return
-  const padding = parseFloat(getComputedStyle(recordsPanel.value).paddingTop) || 0
-  const distance = recordsAnchor.value.getBoundingClientRect().top - padding
-  const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 320
-  panelAnimation = recordsPanel.value.animate(
-    opening
-      ? [{ translate: `0 ${distance}px` }, { translate: '0 0' }]
-      : [{ translate: '0 0' }, { translate: `0 ${distance}px` }],
-    { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'both' },
-  )
-  try {
-    await panelAnimation.finished
-  } catch {
-    /* Page navigation cancels the animation. */
-  }
-  if (disposed) return
-  if (!opening) recordsExpanded.value = false
-  await nextTick()
-  panelAnimation?.cancel()
-  panelAnimation = undefined
-  recordsAnimating.value = false
-  expandButton.value?.focus({ preventScroll: true })
+let sortable: Sortable | undefined
+let previewObserver: MutationObserver | undefined
+function stopPreviewObserver() {
+  previewObserver?.disconnect()
+  previewObserver = undefined
 }
+watch(
+  () => order.editing,
+  async (editing) => {
+    stopPreviewObserver()
+    sortable?.destroy()
+    sortable = undefined
+    if (!editing) return
+    await nextTick()
+    if (!order.editing || !recordsList.value) return
+    sortable = new Sortable(recordsList.value, {
+      draggable: '.workout',
+      delay: 250,
+      delayOnTouchOnly: true,
+      touchStartThreshold: 5,
+      animation: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 150,
+      forceFallback: true,
+      fallbackOnBody: true,
+      fallbackTolerance: 4,
+      scrollSensitivity: 100,
+      ghostClass: 'workout--ghost',
+      onStart: () => {
+        order.dragging = true
+        const preview = Sortable.ghost
+        if (!preview) return
+        const lockHorizontalPosition = () => {
+          const transform = new DOMMatrix(preview.style.transform || undefined)
+          if (transform.e === 0) return
+          transform.e = 0
+          preview.style.transform = transform.toString()
+        }
+        lockHorizontalPosition()
+        previewObserver = new MutationObserver(lockHorizontalPosition)
+        previewObserver.observe(preview, { attributes: true, attributeFilter: ['style'] })
+      },
+      onEnd: (event) => {
+        stopPreviewObserver()
+        order.dragging = false
+        const { oldIndex, newIndex, item, from } = event
+        if (oldIndex === undefined || newIndex === undefined || oldIndex === newIndex) return
+        // Restore Sortable's DOM mutation before Vue applies the reordered draft.
+        item.remove()
+        from.insertBefore(item, from.children[oldIndex] ?? null)
+        order.move(oldIndex, newIndex)
+      },
+    })
+  },
+)
+onBeforeUnmount(() => {
+  stopPreviewObserver()
+  sortable?.destroy()
+  order.cancel()
+})
+const month = ref(store.selectedDate.slice(0, 7))
 watch(
   () => store.selectedDate,
   (v) => (month.value = v.slice(0, 7)),
@@ -158,19 +172,12 @@ function remove() {
 </script>
 <template>
   <div class="stack calendar-page">
-    <PageHeader
-      title="訓練日誌"
-      :inert="recordsExpanded"
-      :aria-hidden="recordsExpanded || undefined"
-    >
-      <template #actions><HeaderButton @click="goToday">今日</HeaderButton></template>
+    <PageHeader title="訓練日誌">
+      <template #actions
+        ><HeaderButton :disabled="order.editing" @click="goToday">今日</HeaderButton></template
+      >
     </PageHeader>
-    <section
-      class="calendar card"
-      aria-label="訓練日曆"
-      :inert="recordsExpanded"
-      :aria-hidden="recordsExpanded || undefined"
-    >
+    <section class="calendar card" aria-label="訓練日曆" :inert="order.editing">
       <div class="row between month-header">
         <button type="button" class="month-trigger" aria-label="切換年月" @click="openMonthPicker">
           {{ monthTitle }} <span aria-hidden="true">⌄</span>
@@ -207,131 +214,117 @@ function remove() {
         </button>
       </div>
     </section>
-    <div
-      ref="recordsAnchor"
-      :style="recordsExpanded ? { height: `${placeholderHeight}px` } : undefined"
-    >
-      <section
-        ref="recordsPanel"
-        class="stack daily-records"
-        :class="{ 'daily-records--expanded': recordsExpanded }"
-        aria-label="當日紀錄"
-        @keydown.esc="recordsExpanded && toggleRecords()"
-      >
-        <div class="records-summary-row">
-          <div class="day-summary">
-            <h2>
-              {{ Number(store.selectedDate.slice(5, 7)) }} 月
-              {{ Number(store.selectedDate.slice(8)) }} 日
-            </h2>
-            <div v-if="recordedParts.length" class="day-parts" role="group" aria-label="紀錄部位">
-              <span
-                v-for="part in recordedParts"
-                :key="part.name"
-                class="day-part"
-                :style="{ '--part-color': part.color }"
-                >{{ part.name }}</span
-              >
-            </div>
-          </div>
-          <button
-            ref="expandButton"
-            type="button"
-            class="records-handle"
-            :aria-label="recordsExpanded ? '收回紀錄' : '展開紀錄'"
-            :disabled="recordsAnimating"
-            :aria-expanded="recordsExpanded"
-            aria-controls="daily-records-list"
-            @click="toggleRecords"
-          >
-            <svg
-              width="20"
-              height="14"
-              viewBox="0 0 20 14"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-              :class="{ 'records-handle--down': recordsExpanded }"
+    <section class="stack daily-records" aria-label="當日紀錄">
+      <div class="records-summary-row">
+        <div class="day-summary">
+          <h2>
+            {{ Number(store.selectedDate.slice(5, 7)) }} 月
+            {{ Number(store.selectedDate.slice(8)) }} 日
+          </h2>
+          <div v-if="recordedParts.length" class="day-parts" role="group" aria-label="紀錄部位">
+            <span
+              v-for="part in recordedParts"
+              :key="part.name"
+              class="day-part"
+              :style="{ '--part-color': part.color }"
+              >{{ part.name }}</span
             >
-              <path d="m4 10 6-6 6 6" />
-            </svg>
-          </button>
-          <div class="records-summary-actions">
-            <p class="muted progress">{{ completed }} / {{ store.dayWorkouts.length }} 項完成</p>
+          </div>
+        </div>
+        <div class="records-summary-actions">
+          <p class="muted progress">{{ completed }} / {{ store.dayWorkouts.length }} 項完成</p>
+          <ActionMenu
+            v-if="!order.editing"
+            label="當日選單"
+            :items="[
+              {
+                label: '編輯順序',
+                action: order.start,
+                disabled: store.dayWorkouts.length < 2 || !store.canWrite,
+              },
+              { label: '複製課表', action: openCopy, disabled: !store.dayWorkouts.length },
+            ]"
+          />
+        </div>
+      </div>
+      <div id="daily-records-list" ref="recordsList" class="stack records-list">
+        <div v-if="!store.dayWorkouts.length" class="card empty">
+          <p>這天還沒有紀錄, 來運動吧！</p>
+        </div>
+        <article
+          v-for="w in order.workouts"
+          :key="w.id"
+          class="card workout"
+          :class="{ 'workout--done': w.completed, 'workout--sorting': order.editing }"
+          data-testid="workout-card"
+          @click="!order.editing && store.toggle(w)"
+        >
+          <div class="row">
+            <button
+              type="button"
+              v-if="!order.editing"
+              class="completion-toggle"
+              :aria-pressed="w.completed"
+              :aria-label="`完成 ${w.exerciseName}`"
+              @click.stop="store.toggle(w)"
+            >
+              <span v-if="w.completed" class="completion-done">Done</span>
+              <span
+                v-else
+                class="completion-dot"
+                :style="{ background: w.categoryColor }"
+                aria-hidden="true"
+              ></span>
+            </button>
+            <div class="workout-title">
+              <span class="category-label">{{ w.categoryName }}</span>
+              <h3>{{ w.exerciseName }}</h3>
+            </div>
+            <button
+              v-if="order.editing"
+              type="button"
+              class="icon-button reorder-handle"
+              :aria-label="`拖曳 ${w.exerciseName}`"
+              @keydown.up.prevent="
+                order.move(order.workouts.indexOf(w), order.workouts.indexOf(w) - 1)
+              "
+              @keydown.down.prevent="
+                order.move(order.workouts.indexOf(w), order.workouts.indexOf(w) + 1)
+              "
+            >
+              ≡
+            </button>
             <ActionMenu
-              label="當日選單"
+              v-else
+              :label="`${w.exerciseName}選單`"
+              @click.stop
               :items="[
-                { label: '複製課表', action: openCopy, disabled: !store.dayWorkouts.length },
+                { label: '編輯', action: () => edit(w) },
+                { label: '複製', action: () => edit(w, true) },
+                { label: '刪除', action: () => (deleting = w), danger: true },
               ]"
             />
           </div>
-        </div>
-        <div id="daily-records-list" ref="recordsList" class="stack records-list">
-          <div v-if="!store.dayWorkouts.length" class="card empty">
-            <p>這天還沒有紀錄, 來運動吧！</p>
-          </div>
-          <article
-            v-for="w in store.dayWorkouts"
-            :key="w.id"
-            class="card workout"
-            :class="{ 'workout--done': w.completed }"
-            data-testid="workout-card"
-            @click="store.toggle(w)"
-          >
-            <div class="row">
-              <button
-                type="button"
-                class="completion-toggle"
-                :aria-pressed="w.completed"
-                :aria-label="`完成 ${w.exerciseName}`"
-                @click.stop="store.toggle(w)"
-              >
-                <span v-if="w.completed" class="completion-done">Done</span>
-                <span
-                  v-else
-                  class="completion-dot"
-                  :style="{ background: w.categoryColor }"
-                  aria-hidden="true"
-                ></span>
-              </button>
-              <div class="workout-title">
-                <span class="category-label">{{ w.categoryName }}</span>
-                <h3>{{ w.exerciseName }}</h3>
-              </div>
-              <ActionMenu
-                :label="`${w.exerciseName}選單`"
-                @click.stop
-                :items="[
-                  { label: '編輯', action: () => edit(w) },
-                  { label: '複製', action: () => edit(w, true) },
-                  { label: '刪除', action: () => (deleting = w), danger: true },
-                ]"
-              />
-            </div>
-            <div class="workout-details">
-              <p v-if="w.mode === 'simple'">
-                {{ w.weightMode === 'each' ? '左右各' : '總重' }} {{ w.weight }} kg
-                <span class="detail-separator">/</span> {{ w.count }} 組
+          <div class="workout-details">
+            <p v-if="w.mode === 'simple'">
+              {{ w.weightMode === 'each' ? '左右各' : '總重' }} {{ w.weight }} kg
+              <span class="detail-separator">/</span> {{ w.count }} 組
+            </p>
+            <template v-else
+              ><p class="muted">
+                {{ w.weightMode === 'each' ? '左右各重' : '總重' }} · {{ w.count }} 組
               </p>
-              <template v-else
-                ><p class="muted">
-                  {{ w.weightMode === 'each' ? '左右各重' : '總重' }} · {{ w.count }} 組
-                </p>
-                <div class="set-chips">
-                  <span v-for="(set, i) in w.sets" :key="i"
-                    >{{ set.weight }} kg × {{ set.reps }}</span
-                  >
-                </div></template
-              >
-              <p v-if="w.notes" class="workout-notes">{{ w.notes }}</p>
-            </div>
-          </article>
-        </div>
-      </section>
-    </div>
+              <div class="set-chips">
+                <span v-for="(set, i) in w.sets" :key="i"
+                  >{{ set.weight }} kg × {{ set.reps }}</span
+                >
+              </div></template
+            >
+            <p v-if="w.notes" class="workout-notes">{{ w.notes }}</p>
+          </div>
+        </article>
+      </div>
+    </section>
     <FixedModal
       v-if="monthPickerOpen"
       panel-tag="form"
@@ -416,7 +409,7 @@ function remove() {
 }
 .records-summary-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 32px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 4px;
 }
@@ -442,57 +435,9 @@ function remove() {
     font-size: 0.65rem;
   }
 }
-.records-handle {
-  justify-self: center;
-  align-self: center;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 28px;
-  border: 0;
-  border-radius: 12px;
-  color: var(--color-muted);
-  background: var(--color-primary-light);
-}
-.records-handle--down {
-  transform: rotate(180deg);
-}
 .records-list {
   gap: 8px;
 }
-.daily-records--expanded {
-  border-inline: 1px solid var(--color-border);
-  position: fixed;
-  top: 0;
-  bottom: var(--bottom-nav-height);
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(100%, var(--content-width));
-  z-index: 9;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: calc(12px + env(safe-area-inset-top, 0px)) 20px 12px;
-  background: var(--color-background);
-}
-.daily-records--expanded > .records-summary-row {
-  flex-shrink: 0;
-}
-.daily-records--expanded .records-list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  align-content: start;
-  padding: 3px;
-  margin: -3px;
-  scrollbar-width: none;
-}
-
-.daily-records--expanded .records-list::-webkit-scrollbar {
-  display: none;
-}
-
 .calendar {
   padding: 10px;
 }
@@ -610,6 +555,22 @@ function remove() {
 .workout {
   cursor: pointer;
   padding: 10px 12px;
+}
+.workout--sorting {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.workout--sorting:active {
+  cursor: grabbing;
+}
+.workout--ghost {
+  opacity: 0.35;
+}
+.reorder-handle {
+  touch-action: none;
+  cursor: grab;
 }
 .completion-toggle {
   display: inline-grid;

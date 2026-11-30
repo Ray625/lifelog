@@ -4,6 +4,12 @@ import { expect, test, type Page } from '@playwright/test'
 async function add(page: Page, date?: string) {
   await page.getByRole('button', { name: '快速紀錄' }).click()
   const dialog = page.getByRole('dialog', { name: '新增紀錄' })
+  await expect(dialog.getByLabel('重量(kg)', { exact: true })).toHaveValue('')
+  await expect(dialog.getByRole('button', { name: '總重', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await dialog.getByLabel('重量(kg)', { exact: true }).fill('10')
   if (date) await dialog.getByLabel('日期', { exact: true }).fill(date)
   return dialog
 }
@@ -26,6 +32,12 @@ test('simple record persists, edits and deletes', async ({ page }) => {
   await expect(card).toContainText('12.5 kg')
   await expect(card).toContainText('4 組')
   await expect(card.locator('.workout-notes')).toHaveText('肩胛收緊\n最後一組較吃力')
+  await expect(card.getByRole('button', { name: /^完成 / })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  )
+  await expect(card.getByText('Done', { exact: true })).toHaveCount(0)
+  await card.getByRole('button', { name: /^完成 / }).click()
   await expect(card.getByRole('button', { name: /^完成 / })).toHaveAttribute('aria-pressed', 'true')
   await card.getByRole('button', { name: /^完成 / }).click()
   await expect(card.getByRole('button', { name: /^完成 / })).toHaveAttribute(
@@ -56,7 +68,7 @@ test('simple record persists, edits and deletes', async ({ page }) => {
 test('detailed mode retains draft and saves variable sets', async ({ page }, info) => {
   const dialog = await add(page)
   await expect(dialog.getByLabel('已完成')).toHaveCount(0)
-  await expect(dialog.getByRole('button', { name: '各重', exact: true })).toHaveAttribute(
+  await expect(dialog.getByRole('button', { name: '總重', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   )
@@ -80,8 +92,8 @@ test('detailed mode retains draft and saves variable sets', async ({ page }, inf
   await dialog.getByLabel('逐組詳細紀錄').check()
   await expect(dialog.getByLabel('第 2 組重量')).toHaveValue('12.5')
   await expect(dialog.getByLabel('第 2 組次數')).toHaveValue('10')
-  await dialog.getByRole('button', { name: '總重', exact: true }).click()
-  await expect(dialog.getByRole('button', { name: '總重', exact: true })).toHaveAttribute(
+  await dialog.getByRole('button', { name: '各重', exact: true }).click()
+  await expect(dialog.getByRole('button', { name: '各重', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   )
@@ -89,7 +101,7 @@ test('detailed mode retains draft and saves variable sets', async ({ page }, inf
   await page.screenshot({ path: info.outputPath('detailed-editor.png') })
   await dialog.getByRole('button', { name: '儲存', exact: true }).click()
   await expect(page.getByTestId('workout-card')).toContainText('12.5 kg × 10')
-  await expect(page.getByTestId('workout-card')).toContainText('總重')
+  await expect(page.getByTestId('workout-card')).toContainText('左右各重')
 })
 
 test('single copy opens editable draft, defaults today completed, cancel is safe', async ({
@@ -113,6 +125,9 @@ test('single copy opens editable draft, defaults today completed, cancel is safe
   await page.getByRole('dialog').getByLabel('重量(kg)', { exact: true }).fill('20')
   await page.getByRole('button', { name: '儲存', exact: true }).click()
   await expect(page.getByTestId('workout-card')).toContainText('20 kg')
+  await expect(
+    page.getByTestId('workout-card').getByRole('button', { name: /^完成 / }),
+  ).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: '上個月' }).click()
   await page.getByRole('button', { name: '2026-10-12', exact: true }).click()
   await expect(page.getByTestId('workout-card')).toContainText('10 kg')
@@ -146,14 +161,14 @@ test('day copy selects destination, appends and resets completion', async ({ pag
   await expect(page.getByText('1 / 4 項完成')).toBeVisible()
 })
 
-test('categories require moving exercises; historical snapshots survive rename and deletion', async ({
+test('fixed categories cannot be changed; exercise moves preserve historical snapshots', async ({
   page,
 }) => {
   const dialog = await add(page)
   await dialog.getByRole('button', { name: '儲存', exact: true }).click()
   await page.getByRole('link', { name: '設定', exact: true }).click()
-  await openMenu(page, '胸分類選單', '刪除')
-  await expect(page.getByText('請先將動作移至其他分類')).toBeVisible()
+  await expect(page.getByRole('button', { name: '新增分類', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /分類選單$/ })).toHaveCount(0)
   await openMenu(page, '啞鈴臥推動作選單', '編輯')
   const editDialog = page.getByRole('dialog')
   const saveBounds = (await editDialog
@@ -170,9 +185,7 @@ test('categories require moving exercises; historical snapshots survive rename a
   await page.getByRole('dialog').getByLabel('名稱').fill('新臥推')
   await page.getByRole('dialog').getByLabel('分類', { exact: true }).selectOption({ label: '背' })
   await page.getByRole('button', { name: '儲存', exact: true }).click()
-  await openMenu(page, '胸分類選單', '刪除')
-  await page.getByRole('dialog').getByRole('button', { name: '刪除', exact: true }).click()
-  await expect(page.getByRole('button', { name: '胸分類選單' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: /^胸/ })).toBeVisible()
   await openMenu(page, '新臥推動作選單', '刪除')
   await page.getByRole('dialog').getByRole('button', { name: '刪除', exact: true }).click()
   await page.getByRole('link', { name: '日曆', exact: true }).click()
@@ -207,22 +220,32 @@ test('backup validates before import and can restore exported records', async ({
   await expect(page.getByTestId('workout-card')).toHaveCount(1)
 })
 
-test('quick add follows calendar date and supports inline category and exercise creation', async ({
+test('quick add uses one row of fixed category tabs and supports inline exercise creation', async ({
   page,
 }, info) => {
   await page.getByRole('button', { name: '2026-11-18', exact: true }).click()
   const dialog = await add(page)
   await expect(dialog.getByLabel('日期', { exact: true })).toHaveValue('2026-11-18')
-  await dialog.getByRole('button', { name: '新增分類', exact: true }).click()
-  await dialog.getByLabel('分類名稱').fill('自訂部位')
-  await dialog.getByRole('button', { name: '新增', exact: true }).click()
+  const tabs = dialog.getByRole('group', { name: '分類', exact: true })
+  await expect(tabs.getByRole('button')).toHaveText(['胸', '背', '肩', '腿', '手臂', '核心'])
+  const boxes = await tabs
+    .getByRole('button')
+    .evaluateAll((buttons) => buttons.map((b) => b.getBoundingClientRect().top))
+  expect(new Set(boxes).size).toBe(1)
+  await tabs.getByRole('button', { name: '肩', exact: true }).click()
+  await expect(tabs.getByRole('button', { name: '肩', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(dialog.getByLabel('動作', { exact: true })).toHaveValue('exercise-2')
+  await expect(dialog.getByRole('button', { name: '新增分類', exact: true })).toHaveCount(0)
   await dialog.getByRole('button', { name: '新增動作', exact: true }).click()
   await dialog.getByLabel('動作名稱').fill('自訂動作')
   await dialog.getByRole('button', { name: '新增', exact: true }).click()
   await dialog.getByRole('button', { name: '總重', exact: true }).click()
   await dialog.getByRole('button', { name: '儲存', exact: true }).click()
   const card = page.getByTestId('workout-card')
-  await expect(card).toContainText('自訂部位')
+  await expect(card).toContainText('肩')
   await expect(card).toContainText('自訂動作')
   await expect(card).toContainText('總重 10 kg')
   await page.screenshot({ path: info.outputPath('recorded-calendar.png'), fullPage: true })
@@ -255,9 +278,11 @@ test('card clicks toggle Done while menu actions leave completion unchanged', as
   await dialog.getByRole('button', { name: '儲存', exact: true }).click()
   const card = page.getByTestId('workout-card')
   const state = card.getByRole('button', { name: /^完成 / })
+  await expect(state).toHaveAttribute('aria-pressed', 'false')
+  await state.click()
   await card.getByRole('heading', { name: '啞鈴臥推' }).click()
   await expect(state).toHaveAttribute('aria-pressed', 'false')
-  await card.getByText('左右各 10 kg', { exact: false }).click()
+  await card.getByText('總重 10 kg', { exact: false }).click()
   await expect(state).toHaveAttribute('aria-pressed', 'true')
   const size = (await card.boundingBox())!
   await card.click({ position: { x: size.width / 2, y: size.height - 6 } })
@@ -272,4 +297,29 @@ test('card clicks toggle Done while menu actions leave completion unchanged', as
   await state.focus()
   await page.keyboard.press('Space')
   await expect(state).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('legacy categories retain exercises and history until moved to a fixed category', async ({
+  page,
+}) => {
+  const dialog = await add(page)
+  await dialog.getByRole('button', { name: '儲存', exact: true }).click()
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('fitness-log:v1')!)
+    data.categories[0].name = '舊分類'
+    data.workouts[0].categoryName = '舊分類'
+    localStorage.setItem('fitness-log:v1', JSON.stringify(data))
+  })
+  await page.reload()
+  await expect(page.getByTestId('workout-card')).toContainText('舊分類')
+  await page.getByRole('link', { name: '設定', exact: true }).click()
+  await expect(page.getByRole('heading', { name: /^待分類（舊分類）/ })).toBeVisible()
+  await openMenu(page, '啞鈴臥推動作選單', '編輯')
+  await page.getByRole('dialog').getByLabel('分類', { exact: true }).selectOption({ label: '胸' })
+  await page.getByRole('dialog').getByRole('button', { name: '儲存', exact: true }).click()
+  await expect(page.getByRole('heading', { name: /^待分類/ })).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByText('啞鈴臥推', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: '日曆', exact: true }).click()
+  await expect(page.getByTestId('workout-card')).toContainText('舊分類')
 })

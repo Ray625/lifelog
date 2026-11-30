@@ -29,6 +29,22 @@ export const useFitnessStore = defineStore('fitness', () => {
   const unreadableBackup = ref<string | null>(null)
   const recoveryBackup = ref<string | null>(null)
   const data = ref<FitnessData>(initialData())
+  const fixedCategories = computed(() => {
+    const defaults = initialData().categories
+    const used = new Set(
+      [...data.value.categories, ...data.value.exercises, ...data.value.workouts].map(
+        (item) => item.id,
+      ),
+    )
+    return defaults.map((category, index) => {
+      const existing = data.value.categories.find((item) => item.name === category.name)
+      if (existing) return existing
+      let id = `fixed-category-${index}`
+      while (used.has(id)) id += '-fixed'
+      used.add(id)
+      return { ...category, id }
+    })
+  })
   const ownerId = ref<string | null>(null)
   const dirty = ref(false)
   const syncing = ref(false)
@@ -168,6 +184,10 @@ export const useFitnessStore = defineStore('fitness', () => {
   }
   function mutate(action: (draft: FitnessData) => void): boolean {
     const next = JSON.parse(JSON.stringify(data.value)) as FitnessData
+    for (const category of fixedCategories.value) {
+      if (!next.categories.some((item) => item.id === category.id))
+        next.categories.push({ ...category })
+    }
     action(next)
     return commit(next)
   }
@@ -466,6 +486,7 @@ export const useFitnessStore = defineStore('fitness', () => {
     message,
     selectedDate,
     dayWorkouts,
+    fixedCategories,
     commit,
     mutate,
     saveWorkout,

@@ -3,11 +3,13 @@ import { ref, watch, onBeforeUnmount } from 'vue'
 import { RouterLink, RouterView } from 'vue-router'
 import { useTheme } from '@/composables/useTheme'
 import { useFitnessStore } from '@/stores/fitness'
+import { useWorkoutOrderStore } from '@/stores/workoutOrder'
 import WorkoutEditor from '@/components/fitness/WorkoutEditor.vue'
 import AppToast from '@/components/common/AppToast.vue'
 import accountArm from '@/assets/icons/account-arm.png'
 useTheme()
 const store = useFitnessStore()
+const order = useWorkoutOrderStore()
 const adding = ref(false)
 watch(
   () => store.ownerId,
@@ -35,7 +37,25 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
       <p v-if="store.error" class="error card" role="alert">{{ store.error }}</p>
       <RouterView />
     </main>
-    <nav class="bottom-nav" aria-label="主要導覽">
+    <div v-if="order.editing" class="bottom-nav order-actions" role="group" aria-label="編輯順序">
+      <button
+        type="button"
+        class="ui-button ui-button--secondary"
+        :disabled="order.dragging"
+        @click="order.cancel"
+      >
+        取消
+      </button>
+      <button
+        type="button"
+        class="ui-button ui-button--primary"
+        :disabled="order.dragging || !store.canWrite"
+        @click="order.save"
+      >
+        儲存
+      </button>
+    </div>
+    <nav v-else class="bottom-nav" aria-label="主要導覽">
       <RouterLink to="/account">
         <svg class="nav-icon account-icon--outline" viewBox="0 0 28 28" aria-hidden="true">
           <defs>
@@ -150,6 +170,11 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
   padding: 10px 8px calc(10px + env(safe-area-inset-bottom, 0px));
   background: var(--color-surface);
   border-top: 1px solid var(--color-border);
+}
+.order-actions {
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding-inline: 20px;
 }
 .bottom-nav a {
   display: grid;

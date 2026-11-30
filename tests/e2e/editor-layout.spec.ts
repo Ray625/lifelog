@@ -33,6 +33,7 @@ for (const width of [320, 375, 393]) {
     await page.getByRole('button', { name: '快速紀錄' }).click()
     const create = page.getByRole('dialog', { name: '新增紀錄' })
     await create.getByLabel('日期', { exact: true }).fill('2026-12-28')
+    await create.getByLabel('重量(kg)', { exact: true }).fill('10')
     await expectContained(create)
     await create.getByRole('button', { name: '儲存', exact: true }).click()
     await page.getByRole('button', { name: '啞鈴臥推選單' }).click()

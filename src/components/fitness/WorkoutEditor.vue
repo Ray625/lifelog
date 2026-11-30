@@ -9,12 +9,21 @@ const emit = defineEmits<{ close: [] }>()
 const store = useFitnessStore()
 const source = props.source
 const date = ref(props.copy ? localDate() : (source?.date ?? store.selectedDate))
-const exerciseId = ref(source?.exerciseId ?? store.data.exercises[0]?.id ?? '')
+const exerciseId = ref(
+  source?.exerciseId ??
+    store.data.exercises.find((e) => e.categoryId === store.fixedCategories[0]?.id)?.id ??
+    '',
+)
 const originalExercise = store.data.exercises.find((e) => e.id === exerciseId.value)
-const categoryId = ref(originalExercise?.categoryId ?? store.data.categories[0]?.id ?? '')
+const initialCategoryId = originalExercise?.categoryId ?? store.fixedCategories[0]?.id ?? ''
+const categoryId = ref(initialCategoryId)
+function selectCategory(id: string) {
+  categoryId.value = id
+  exerciseId.value = exercises.value[0]?.id ?? ''
+}
 const detail = ref(source?.mode === 'detailed')
-const weightMode = ref<'each' | 'total'>(source?.weightMode ?? 'each')
-const weight = ref<number | string>(source?.weight ?? 10)
+const weightMode = ref<'each' | 'total'>(source?.weightMode ?? 'total')
+const weight = ref<number | string>(source?.weight ?? '')
 const count = ref<number | string>(source?.count ?? 3)
 const sets = ref<{ weight: number | string; reps: number | string }[]>(
   source?.sets.map((s) => ({ ...s })) ?? [],
@@ -23,19 +32,22 @@ const exercises = computed(() =>
   store.data.exercises.filter((e) => e.categoryId === categoryId.value),
 )
 const historical = computed(
-  () => !!source && !store.data.exercises.some((e) => e.id === source.exerciseId),
+  () =>
+    !!source &&
+    categoryId.value === initialCategoryId &&
+    !exercises.value.some((e) => e.id === source.exerciseId),
 )
 const unchanged = computed(() => !!source && source.exerciseId === exerciseId.value)
 const notes = ref(source?.notes ?? '')
 const error = ref('')
-const adding = ref<'category' | 'exercise' | null>(null)
+const adding = ref(false)
 const newName = ref('')
 function switchDetail(event: Event) {
   const checked = (event.target as HTMLInputElement).checked
   if (checked && !sets.value.length)
     sets.value = Array.from(
       { length: Math.min(1000, Math.max(1, Number(count.value) || 1)) },
-      () => ({ weight: weight.value, reps: '' }),
+      () => ({ weight: weight.value, reps: 12 }),
     )
   if (!checked && sets.value.length) {
     weight.value = sets.value[0]!.weight
@@ -47,19 +59,13 @@ function addInline() {
   const name = newName.value.trim()
   if (!name) return
   const id = createId()
-  if (adding.value === 'category') {
-    if (!store.mutate((d) => d.categories.push({ id, name, color: '#c88c68' }))) return
-    categoryId.value = id
-    exerciseId.value = ''
-  } else {
-    if (!categoryId.value) {
-      error.value = '請先新增分類'
-      return
-    }
-    if (!store.mutate((d) => d.exercises.push({ id, name, categoryId: categoryId.value }))) return
-    exerciseId.value = id
+  if (!store.fixedCategories.some((c) => c.id === categoryId.value)) {
+    error.value = '請先選擇分類'
+    return
   }
-  adding.value = null
+  if (!store.mutate((d) => d.exercises.push({ id, name, categoryId: categoryId.value }))) return
+  exerciseId.value = id
+  adding.value = false
   newName.value = ''
 }
 function save() {
@@ -93,7 +99,7 @@ function save() {
     count: detail.value ? rows.length : Number(count.value),
     sets: rows,
     notes: notes.value.trim(),
-    completed: source && !props.copy ? source.completed : true,
+    completed: source && !props.copy ? source.completed : Boolean(props.copy),
     createdAt: source && !props.copy ? source.createdAt : now,
     updatedAt: now,
   }
@@ -125,22 +131,23 @@ function save() {
         >日期<input v-model="date" type="date" required min="1900-01-01" max="9999-12-31"
       /></label>
       <div class="field">
-        <div class="row between">
-          <label for="workout-category">分類</label
-          ><button type="button" class="text-button" @click="adding = 'category'">新增分類</button>
+        <span id="workout-category-label">分類</span>
+        <div class="category-tabs" role="group" aria-labelledby="workout-category-label">
+          <button
+            v-for="c in store.fixedCategories"
+            :key="c.id"
+            type="button"
+            :aria-pressed="categoryId === c.id"
+            @click="selectCategory(c.id)"
+          >
+            {{ c.name }}
+          </button>
         </div>
-        <select
-          id="workout-category"
-          v-model="categoryId"
-          @change="exerciseId = exercises[0]?.id ?? ''"
-        >
-          <option v-for="c in store.data.categories" :key="c.id" :value="c.id">{{ c.name }}</option>
-        </select>
       </div>
       <div class="field">
         <div class="row between">
           <label for="workout-exercise">動作</label
-          ><button type="button" class="text-button" @click="adding = 'exercise'">新增動作</button>
+          ><button type="button" class="text-button" @click="adding = true">新增動作</button>
         </div>
         <select id="workout-exercise" v-model="exerciseId" required>
           <option v-if="historical" :value="source!.exerciseId">{{ source!.exerciseName }}</option>
@@ -148,13 +155,10 @@ function save() {
         </select>
       </div>
       <div v-if="adding" class="card stack">
-        <label class="field"
-          >{{ adding === 'category' ? '分類名稱' : '動作名稱'
-          }}<input v-model="newName" maxlength="80"
-        /></label>
+        <label class="field">動作名稱<input v-model="newName" maxlength="80" /></label>
         <div class="row">
           <button type="button" class="ui-button ui-button--primary" @click="addInline">新增</button
-          ><button type="button" class="ui-button ui-button--secondary" @click="adding = null">
+          ><button type="button" class="ui-button ui-button--secondary" @click="adding = false">
             取消
           </button>
         </div>
@@ -260,6 +264,27 @@ function save() {
   </FixedModal>
 </template>
 <style scoped>
+.category-tabs {
+  display: flex;
+  gap: 4px;
+}
+.category-tabs button {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  padding: 9px 2px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-background);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.85rem;
+}
+.category-tabs button[aria-pressed='true'] {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  border-color: var(--color-primary);
+}
 .text-button {
   border: 0;
   background: none;
