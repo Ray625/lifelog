@@ -37,13 +37,14 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Configure Pages
+        id: pages
         uses: actions/configure-pages@v5
 
       - name: Build
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
-          APP_BASE: /${{ github.event.repository.name }}/
+          APP_BASE: ${{ steps.pages.outputs.base_path }}/
         run: |
           if [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_PUBLISHABLE_KEY" ]; then
             echo "::error::Missing Supabase repository secrets"
