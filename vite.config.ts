@@ -14,7 +14,7 @@ export default defineConfig(({ mode }) => {
       vue(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg'],
+        includeAssets: ['icon.svg', 'apple-touch-icon.png'],
         manifest: {
           name: appConfig.name,
           short_name: appConfig.name,
@@ -26,7 +26,11 @@ export default defineConfig(({ mode }) => {
           orientation: 'portrait',
           theme_color: '#a66a3f',
           background_color: '#fffdf8',
-          icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
+          icons: [
+            { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+            { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+            { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          ],
         },
       }),
     ],
