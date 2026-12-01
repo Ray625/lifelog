@@ -10,9 +10,35 @@ import HeaderButton from '@/components/common/HeaderButton.vue'
 import FixedModal from '@/components/common/FixedModal.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import WorkoutEditor from '@/components/fitness/WorkoutEditor.vue'
+import WorkoutSearch from '@/components/fitness/WorkoutSearch.vue'
 const store = useFitnessStore()
 const order = useWorkoutOrderStore()
 const recordsList = ref<HTMLElement>()
+const searchOpen = ref(false)
+const searchAnchor = ref<HTMLElement>()
+const searchQuery = ref('')
+function closeSearch() {
+  searchOpen.value = false
+  searchQuery.value = ''
+}
+function toggleSearch() {
+  if (searchOpen.value) {
+    closeSearch()
+    return
+  }
+  searchOpen.value = true
+}
+async function selectSearchResult(workout: Workout) {
+  closeSearch()
+  store.selectedDate = workout.date
+  await nextTick()
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  const card = Array.from(
+    recordsList.value?.querySelectorAll<HTMLElement>('[data-workout-id]') ?? [],
+  ).find((element) => element.dataset.workoutId === workout.id)
+  card?.focus({ preventScroll: true })
+  card?.scrollIntoView({ block: 'center' })
+}
 let sortable: Sortable | undefined
 let previewObserver: MutationObserver | undefined
 function stopPreviewObserver() {
@@ -109,6 +135,7 @@ const copySource = ref('')
 watch(
   () => store.ownerId,
   () => {
+    closeSearch()
     editing.value = undefined
     deleting.value = undefined
     copyOpen.value = false
@@ -172,11 +199,69 @@ function remove() {
 </script>
 <template>
   <div class="stack calendar-page">
-    <PageHeader title="訓練日誌">
-      <template #actions
-        ><HeaderButton :disabled="order.editing" @click="goToday">今日</HeaderButton></template
-      >
+    <PageHeader title="訓練日誌" class="calendar-header">
+      <template #actions>
+        <div class="calendar-actions">
+          <div
+            ref="searchAnchor"
+            class="inline-search"
+            :class="{ 'inline-search--open': searchOpen }"
+          >
+            <label class="search-field" :aria-hidden="!searchOpen" :inert="!searchOpen">
+              <span class="sr-only">搜尋關鍵字</span>
+              <input
+                v-model="searchQuery"
+                type="search"
+                placeholder="搜尋紀錄"
+                :disabled="!searchOpen"
+                @keydown.esc="closeSearch"
+              />
+            </label>
+            <button
+              v-if="searchOpen && searchQuery"
+              type="button"
+              class="icon-button search-clear"
+              aria-label="清除搜尋"
+              @click="searchQuery = ''"
+            >
+              ×
+            </button>
+            <button
+              type="button"
+              class="icon-button search-trigger"
+              aria-label="搜尋紀錄"
+              :aria-expanded="searchOpen"
+              :disabled="order.editing"
+              @click="toggleSearch"
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <circle cx="10.5" cy="10.5" r="6.5" />
+                <path d="m16 16 4.5 4.5" />
+              </svg>
+            </button>
+          </div>
+          <HeaderButton class="today-button" :disabled="order.editing" @click="goToday"
+            >今日</HeaderButton
+          >
+        </div>
+      </template>
     </PageHeader>
+    <WorkoutSearch
+      v-if="searchOpen"
+      :anchor="searchAnchor"
+      :query="searchQuery"
+      @close="closeSearch"
+      @select="selectSearchResult"
+    />
     <section class="calendar card" aria-label="訓練日曆" :inert="order.editing">
       <div class="row between month-header">
         <button type="button" class="month-trigger" aria-label="切換年月" @click="openMonthPicker">
@@ -257,6 +342,8 @@ function remove() {
           class="card workout"
           :class="{ 'workout--done': w.completed, 'workout--sorting': order.editing }"
           data-testid="workout-card"
+          :data-workout-id="w.id"
+          tabindex="-1"
           @click="!order.editing && store.toggle(w)"
         >
           <div class="row">
@@ -401,6 +488,93 @@ function remove() {
   </div>
 </template>
 <style scoped>
+.calendar-header {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 12px;
+}
+.calendar-header :deep(.page-header__actions) {
+  min-width: 0;
+  width: 100%;
+}
+.calendar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.inline-search {
+  position: relative;
+  flex: 1;
+  min-width: 32px;
+  height: 36px;
+}
+.search-field {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 32px;
+  height: 36px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  transition:
+    width 180ms ease-out,
+    border-color 180ms ease-out,
+    background-color 180ms ease-out;
+}
+.inline-search--open .search-field {
+  width: 100%;
+  border-color: var(--color-border);
+  background: var(--color-surface);
+}
+.search-field input {
+  display: block;
+  width: calc(100% - 64px);
+  min-width: 0;
+  height: 34px;
+  border: 0;
+  padding: 5px 8px;
+  text-align: left;
+  line-height: 24px;
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  opacity: 0;
+  pointer-events: none;
+}
+.inline-search--open input {
+  opacity: 1;
+  pointer-events: auto;
+}
+.search-field input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+.search-clear {
+  position: absolute;
+  top: 2px;
+  right: 32px;
+  width: 32px;
+  height: 32px;
+  z-index: 1;
+}
+.search-trigger {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  width: 32px;
+  height: 32px;
+  z-index: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .search-field {
+    transition: none;
+  }
+}
+.today-button {
+  width: auto;
+  padding-inline: 8px;
+}
 .calendar-page {
   gap: 16px;
 }

@@ -536,3 +536,31 @@ test('saved workout order syncs and cloud list changes cancel an open order draf
     original[0],
   ])
 })
+
+test('signing out in another tab clears inline account workout search', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const state = backend()
+  await mock(context, state)
+  await page.goto('/')
+  await login(page)
+  await page.getByRole('link', { name: '日曆', exact: true }).click()
+  await add(page)
+  await page.getByRole('button', { name: '搜尋紀錄', exact: true }).click()
+  const search = page.getByRole('region', { name: '搜尋紀錄' })
+  await page.getByRole('searchbox', { name: '搜尋關鍵字' }).fill('臥推')
+  await expect(search.locator('.search-result')).toHaveCount(1)
+  const other = await context.newPage()
+  try {
+    await other.goto(`${baseURL}/#/account`)
+    await other.getByRole('button', { name: '登出', exact: true }).click()
+    await expect(search).toHaveCount(0)
+    await page.getByRole('button', { name: '搜尋紀錄', exact: true }).click()
+    await page.getByRole('searchbox', { name: '搜尋關鍵字' }).fill('臥推')
+    await expect(search.getByRole('status')).toHaveText('沒有符合的紀錄')
+  } finally {
+    await other.close()
+  }
+})
