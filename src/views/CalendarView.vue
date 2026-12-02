@@ -215,6 +215,7 @@ function remove() {
                 placeholder="搜尋紀錄"
                 :disabled="!searchOpen"
                 @keydown.esc="closeSearch"
+                class="search-input"
               />
             </label>
             <button
@@ -528,7 +529,7 @@ function remove() {
   border-color: var(--color-border);
   background: var(--color-surface);
 }
-.search-field input {
+.search-input {
   display: block;
   width: calc(100% - 64px);
   min-width: 0;
@@ -543,11 +544,11 @@ function remove() {
   opacity: 0;
   pointer-events: none;
 }
-.inline-search--open input {
+.inline-search--open .search-input {
   opacity: 1;
   pointer-events: auto;
 }
-.search-field input::-webkit-search-cancel-button {
+.search-input::-webkit-search-cancel-button {
   -webkit-appearance: none;
 }
 .search-clear {

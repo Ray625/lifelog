@@ -64,9 +64,7 @@ h3 {
   font-weight: 600;
   min-width: 0;
 }
-input:not([type='checkbox']):not([type='color']),
-textarea,
-select {
+:where(input:not([type='checkbox']):not([type='color']), textarea, select) {
   width: 100%;
   min-width: 0;
   height: 46px;

@@ -36,10 +36,7 @@ ul {
   padding: 0;
 }
 
-button,
-input,
-textarea,
-select {
+:where(button, input, textarea, select) {
   font: inherit;
 }
 
