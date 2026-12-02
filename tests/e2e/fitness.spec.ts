@@ -176,14 +176,18 @@ test('fixed categories cannot be changed; exercise moves preserve historical sna
     .boundingBox())!
   for (const field of [
     editDialog.getByLabel('名稱'),
-    editDialog.getByLabel('分類', { exact: true }),
+    editDialog.getByRole('group', { name: '分類', exact: true }),
   ]) {
     const bounds = (await field.boundingBox())!
     expect(Math.abs(bounds.x - saveBounds.x)).toBeLessThan(1)
     expect(Math.abs(bounds.width - saveBounds.width)).toBeLessThan(1)
   }
   await page.getByRole('dialog').getByLabel('名稱').fill('新臥推')
-  await page.getByRole('dialog').getByLabel('分類', { exact: true }).selectOption({ label: '背' })
+  await page
+    .getByRole('dialog')
+    .getByRole('group', { name: '分類', exact: true })
+    .getByRole('button', { name: '背', exact: true })
+    .click()
   await page.getByRole('button', { name: '儲存', exact: true }).click()
   await expect(page.getByRole('heading', { name: /^胸/ })).toBeVisible()
   await openMenu(page, '新臥推動作選單', '刪除')
@@ -315,11 +319,47 @@ test('legacy categories retain exercises and history until moved to a fixed cate
   await page.getByRole('link', { name: '設定', exact: true }).click()
   await expect(page.getByRole('heading', { name: /^待分類（舊分類）/ })).toBeVisible()
   await openMenu(page, '啞鈴臥推動作選單', '編輯')
-  await page.getByRole('dialog').getByLabel('分類', { exact: true }).selectOption({ label: '胸' })
+  await page
+    .getByRole('dialog')
+    .getByRole('group', { name: '分類', exact: true })
+    .getByRole('button', { name: '胸', exact: true })
+    .click()
   await page.getByRole('dialog').getByRole('button', { name: '儲存', exact: true }).click()
   await expect(page.getByRole('heading', { name: /^待分類/ })).toHaveCount(0)
   await page.reload()
   await expect(page.getByText('啞鈴臥推', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: '日曆', exact: true }).click()
   await expect(page.getByTestId('workout-card')).toContainText('舊分類')
+})
+
+test('settings creates exercises with the shared single row category buttons', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.getByRole('link', { name: '設定', exact: true }).click()
+  await page.getByRole('button', { name: '在肩新增動作', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '新增動作' })
+  const categories = dialog.getByRole('group', { name: '分類', exact: true })
+  await expect(categories.getByRole('button')).toHaveText(['胸', '背', '肩', '腿', '手臂', '核心'])
+  await expect(categories.getByRole('button', { name: '肩', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  const tops = await categories
+    .getByRole('button')
+    .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top))
+  expect(new Set(tops).size).toBe(1)
+  await dialog.getByLabel('名稱').fill('自訂腿部動作')
+  await categories.getByRole('button', { name: '腿', exact: true }).click()
+  await dialog.getByRole('button', { name: '儲存', exact: true }).click()
+  await page.reload()
+  const card = page
+    .locator('.category-card')
+    .filter({ has: page.getByRole('heading', { name: /^腿/ }) })
+  await expect(card).toContainText('自訂腿部動作')
+  await openMenu(page, '自訂腿部動作動作選單', '編輯')
+  await expect(
+    page
+      .getByRole('dialog')
+      .getByRole('group', { name: '分類', exact: true })
+      .getByRole('button', { name: '腿', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true')
 })

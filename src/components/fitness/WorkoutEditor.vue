@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import FixedModal from '@/components/common/FixedModal.vue'
+import CategoryTabs from './CategoryTabs.vue'
 import { useFitnessStore } from '@/stores/fitness'
 import { localDate, type Workout } from '@/domain/fitness'
 import { createId } from '@/utils/id'
@@ -130,20 +131,11 @@ function save() {
       <label class="field"
         >日期<input v-model="date" type="date" required min="1900-01-01" max="9999-12-31"
       /></label>
-      <div class="field">
-        <span id="workout-category-label">分類</span>
-        <div class="category-tabs" role="group" aria-labelledby="workout-category-label">
-          <button
-            v-for="c in store.fixedCategories"
-            :key="c.id"
-            type="button"
-            :aria-pressed="categoryId === c.id"
-            @click="selectCategory(c.id)"
-          >
-            {{ c.name }}
-          </button>
-        </div>
-      </div>
+      <CategoryTabs
+        :model-value="categoryId"
+        :categories="store.fixedCategories"
+        @update:model-value="selectCategory"
+      />
       <div class="field">
         <div class="row between">
           <label for="workout-exercise">動作</label
@@ -264,27 +256,6 @@ function save() {
   </FixedModal>
 </template>
 <style scoped>
-.category-tabs {
-  display: flex;
-  gap: 4px;
-}
-.category-tabs button {
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  padding: 9px 2px;
-  border: 1px solid var(--color-border);
-  border-radius: 9px;
-  background: var(--color-background);
-  color: var(--color-text);
-  font: inherit;
-  font-size: 0.85rem;
-}
-.category-tabs button[aria-pressed='true'] {
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-  border-color: var(--color-primary);
-}
 .text-button {
   border: 0;
   background: none;

@@ -9,6 +9,7 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import ActionMenu from '@/components/common/ActionMenu.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import HeaderButton from '@/components/common/HeaderButton.vue'
+import CategoryTabs from '@/components/fitness/CategoryTabs.vue'
 const store = useFitnessStore()
 const { isDarkMode, toggleDarkMode } = useTheme()
 const query = ref('')
@@ -208,14 +209,8 @@ function importData() {
           ×
         </button></template
       ><template #body
-        ><label class="field">名稱<input v-model="edit.name" required maxlength="80" /></label
-        ><label class="field"
-          >分類<select v-model="edit.categoryId" aria-label="分類" required>
-            <option v-for="c in store.fixedCategories" :key="c.id" :value="c.id">
-              {{ c.name }}
-            </option>
-          </select></label
-        >
+        ><label class="field">名稱<input v-model="edit.name" required maxlength="80" /></label>
+        <CategoryTabs v-model="edit.categoryId" :categories="store.fixedCategories" />
         <p v-if="error" role="alert" class="error">{{ error }}</p></template
       ><template #footer
         ><button type="submit" class="ui-button ui-button--primary">儲存</button></template

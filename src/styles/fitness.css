@@ -7,6 +7,11 @@ body {
   background: var(--color-divider);
   color: var(--color-text);
 }
+@media (min-width: 481px) {
+  :root:not([data-theme='dark']) body {
+    background: #f8f8f6;
+  }
+}
 button,
 a,
 input,
