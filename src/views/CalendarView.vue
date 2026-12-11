@@ -225,7 +225,18 @@ function remove() {
               aria-label="清除搜尋"
               @click="searchQuery = ''"
             >
-              ×
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path d="m6 6 12 12M18 6 6 18" />
+              </svg>
             </button>
             <button
               type="button"
@@ -509,6 +520,14 @@ function remove() {
   flex: 1;
   min-width: 32px;
   height: 36px;
+}
+.inline-search--open:focus-within {
+  border-radius: 9px;
+  outline: 3px solid var(--color-focus);
+  outline-offset: 3px;
+}
+.inline-search--open :is(input, button):focus-visible {
+  outline: none;
 }
 .search-field {
   position: absolute;
