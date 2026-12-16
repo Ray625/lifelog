@@ -100,7 +100,7 @@ function save() {
     count: detail.value ? rows.length : Number(count.value),
     sets: rows,
     notes: notes.value.trim(),
-    completed: source && !props.copy ? source.completed : Boolean(props.copy),
+    completed: source && !props.copy ? source.completed : false,
     createdAt: source && !props.copy ? source.createdAt : now,
     updatedAt: now,
   }

@@ -31,5 +31,9 @@ export function mergeGuestData(account: FitnessData, guest: FitnessData): Fitnes
       exerciseId: exercises.get(workout.exerciseId) ?? `deleted-${createId()}`,
     })
   }
+  if (guest.bodyWeights || account.bodyWeights) {
+    // Existing account values win when importing guest data for the same day.
+    result.bodyWeights = { ...guest.bodyWeights, ...account.bodyWeights }
+  }
   return validateData(result)
 }

@@ -104,12 +104,16 @@ test('detailed mode retains draft and saves variable sets', async ({ page }, inf
   await expect(page.getByTestId('workout-card')).toContainText('左右各重')
 })
 
-test('single copy opens editable draft, defaults today completed, cancel is safe', async ({
+test('single copy opens editable draft, defaults today incomplete, cancel is safe', async ({
   page,
 }) => {
   const dialog = await add(page, '2026-10-12')
   await dialog.getByLabel('備註', { exact: true }).fill('注意呼吸')
   await dialog.getByRole('button', { name: '儲存', exact: true }).click()
+  await page
+    .getByTestId('workout-card')
+    .getByRole('button', { name: /^完成 / })
+    .click()
   await openMenu(page, '啞鈴臥推選單', '複製')
   const copy = page.getByRole('dialog', { name: '新增紀錄' })
   const today = await page.evaluate(() => {
@@ -127,15 +131,22 @@ test('single copy opens editable draft, defaults today completed, cancel is safe
   await expect(page.getByTestId('workout-card')).toContainText('20 kg')
   await expect(
     page.getByTestId('workout-card').getByRole('button', { name: /^完成 / }),
-  ).toHaveAttribute('aria-pressed', 'true')
+  ).toHaveAttribute('aria-pressed', 'false')
   await page.getByRole('button', { name: '上個月' }).click()
   await page.getByRole('button', { name: '2026-10-12', exact: true }).click()
   await expect(page.getByTestId('workout-card')).toContainText('10 kg')
+  await expect(
+    page.getByTestId('workout-card').getByRole('button', { name: /^完成 / }),
+  ).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('day copy selects destination, appends and resets completion', async ({ page }) => {
   let dialog = await add(page, '2026-10-12')
   await dialog.getByRole('button', { name: '儲存', exact: true }).click()
+  await page
+    .getByTestId('workout-card')
+    .getByRole('button', { name: /^完成 / })
+    .click()
   dialog = await add(page, '2026-10-12')
   await dialog.getByLabel('重量(kg)', { exact: true }).fill('15')
   await dialog.getByRole('button', { name: '儲存', exact: true }).click()

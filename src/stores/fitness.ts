@@ -2,6 +2,8 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import {
   initialData,
+  isBodyWeight,
+  isDate,
   localDate,
   validateData,
   type FitnessData,
@@ -196,6 +198,24 @@ export const useFitnessStore = defineStore('fitness', () => {
       const i = d.workouts.findIndex((w) => w.id === workout.id)
       if (i < 0) d.workouts.push(workout)
       else d.workouts[i] = workout
+    })
+  }
+  function saveBodyWeight(date: string, value: number): boolean {
+    if (!isDate(date) || !isBodyWeight(value)) {
+      error.value = '請輸入有效體重'
+      return false
+    }
+    return mutate((draft) => {
+      draft.bodyWeights = { ...draft.bodyWeights, [date]: value }
+    })
+  }
+  function deleteBodyWeight(date: string): boolean {
+    if (!isDate(date)) {
+      error.value = '日期不正確'
+      return false
+    }
+    return mutate((draft) => {
+      if (draft.bodyWeights) delete draft.bodyWeights[date]
     })
   }
   function toggle(workout: Workout) {
@@ -490,6 +510,8 @@ export const useFitnessStore = defineStore('fitness', () => {
     commit,
     mutate,
     saveWorkout,
+    saveBodyWeight,
+    deleteBodyWeight,
     toggle,
     copyDay,
     ownerId,

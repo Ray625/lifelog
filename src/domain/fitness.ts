@@ -34,6 +34,7 @@ export interface FitnessData {
   categories: Category[]
   exercises: Exercise[]
   workouts: Workout[]
+  bodyWeights?: Record<string, number>
 }
 export function localDate(date = new Date()): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -43,6 +44,8 @@ export function isDate(value: unknown): value is string {
   const date = new Date(`${value}T12:00:00`)
   return !Number.isNaN(date.getTime()) && localDate(date) === value
 }
+export const isBodyWeight = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 1000
 const text = (v: unknown): v is string =>
   typeof v === 'string' && v.trim().length > 0 && v.length <= 200
 const weight = (v: unknown): v is number =>
@@ -60,6 +63,16 @@ export function validateData(value: unknown): FitnessData {
     !Array.isArray(data.workouts)
   )
     throw new Error('備份版本或格式不正確')
+  if (
+    data.bodyWeights !== undefined &&
+    (!data.bodyWeights ||
+      typeof data.bodyWeights !== 'object' ||
+      Array.isArray(data.bodyWeights) ||
+      Object.entries(data.bodyWeights).some(
+        ([date, value]) => !isDate(date) || !isBodyWeight(value),
+      ))
+  )
+    throw new Error('體重紀錄不正確')
   const ids = new Set<string>()
   const unique = (id: unknown) => {
     if (!text(id) || ids.has(id)) throw new Error('資料識別碼重複或無效')

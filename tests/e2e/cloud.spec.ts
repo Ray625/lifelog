@@ -564,3 +564,68 @@ test('signing out in another tab clears inline account workout search', async ({
     await other.close()
   }
 })
+
+async function saveBodyWeight(page: Page, value: string) {
+  await page.getByRole('button', { name: '當日選單', exact: true }).click()
+  await page.getByRole('button', { name: '輸入體重', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '輸入體重' })
+  await dialog.getByLabel('體重（kg）', { exact: true }).fill(value)
+  await dialog.getByRole('button', { name: '儲存', exact: true }).click()
+}
+
+test('body weight only guest imports preserve account values and sync offline edits', async ({
+  page,
+  context,
+}) => {
+  const state = backend()
+  await mock(context, state)
+  await page.goto('/')
+  await saveBodyWeight(page, '65.5')
+  const guest = await page.evaluate(() => localStorage.getItem('fitness-log:v1'))
+  await login(page)
+  await page.getByRole('button', { name: '匯入本機紀錄', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '確認', exact: true }).click()
+  await expect
+    .poll(() => Object.values(state.documents.get(A)?.data.bodyWeights ?? {}))
+    .toEqual([65.5])
+  await page.getByRole('link', { name: '日曆', exact: true }).click()
+  await expect(page.locator('.body-weight')).toHaveText('65.5 kg')
+  state.offline = true
+  await saveBodyWeight(page, '66.2')
+  await page.reload()
+  await expect(page.locator('.body-weight')).toHaveText('66.2 kg')
+  state.offline = false
+  await page.getByRole('link', { name: '帳戶', exact: true }).click()
+  await page.getByRole('button', { name: '同步', exact: true }).click()
+  await expect
+    .poll(() => Object.values(state.documents.get(A)?.data.bodyWeights ?? {}))
+    .toEqual([66.2])
+  await page.getByRole('button', { name: '匯入本機紀錄', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '確認', exact: true }).click()
+  await expect(page.getByRole('status').filter({ hasText: '已同步' })).toBeVisible()
+  expect(Object.values(state.documents.get(A)!.data.bodyWeights!)).toEqual([66.2])
+  await page.getByRole('link', { name: '日曆', exact: true }).click()
+  state.offline = true
+  await page.getByRole('button', { name: '體重 66.2 公斤', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: '輸入體重' })
+    .getByRole('button', { name: '刪除', exact: true })
+    .click()
+  await page
+    .getByRole('dialog', { name: '刪除體重' })
+    .getByRole('button', { name: '刪除', exact: true })
+    .click()
+  await page.reload()
+  await expect(page.locator('.body-weight')).toHaveCount(0)
+  state.offline = false
+  await page.getByRole('link', { name: '帳戶', exact: true }).click()
+  await page.getByRole('button', { name: '同步', exact: true }).click()
+  await expect
+    .poll(() => Object.values(state.documents.get(A)?.data.bodyWeights ?? { pending: 1 }))
+    .toEqual([])
+  expect(await page.evaluate(() => localStorage.getItem('fitness-log:v1'))).toBe(guest)
+  await page.getByRole('button', { name: '登出', exact: true }).click()
+  await login(page, 'b@example.test')
+  await page.getByRole('link', { name: '日曆', exact: true }).click()
+  await expect(page.locator('.body-weight')).toHaveCount(0)
+})

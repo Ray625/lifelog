@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import Sortable from 'sortablejs'
 import { useWorkoutOrderStore } from '@/stores/workoutOrder'
 import { useFitnessStore } from '@/stores/fitness'
-import { localDate, type Workout } from '@/domain/fitness'
+import { isBodyWeight, localDate, type Workout } from '@/domain/fitness'
 import ActionMenu from '@/components/common/ActionMenu.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import HeaderButton from '@/components/common/HeaderButton.vue'
@@ -129,6 +129,49 @@ const recordedParts = computed(() => {
 const editing = ref<Workout>()
 const copying = ref(false)
 const deleting = ref<Workout>()
+const weightOpen = ref(false)
+const weightDeleteConfirm = ref(false)
+const weightDate = ref('')
+const bodyWeightInput = ref<number | string>('')
+const weightError = ref('')
+const dayBodyWeight = computed(() => store.data.bodyWeights?.[store.selectedDate])
+function openBodyWeight() {
+  weightDate.value = store.selectedDate
+  bodyWeightInput.value = dayBodyWeight.value ?? ''
+  weightError.value = ''
+  weightOpen.value = true
+}
+function saveBodyWeight() {
+  const value = Number(bodyWeightInput.value)
+  if (!isBodyWeight(value)) {
+    weightError.value = '請輸入有效體重'
+    return
+  }
+  if (!store.saveBodyWeight(weightDate.value, value)) {
+    weightError.value = store.error
+    return
+  }
+  weightOpen.value = false
+  store.message = '已儲存'
+}
+function deleteBodyWeight() {
+  if (!weightDeleteConfirm.value || !weightOpen.value) return
+  if (!store.deleteBodyWeight(weightDate.value)) {
+    weightError.value = store.error
+    weightDeleteConfirm.value = false
+    return
+  }
+  weightDeleteConfirm.value = false
+  weightOpen.value = false
+  store.message = '已刪除'
+}
+watch(
+  () => store.selectedDate,
+  () => {
+    weightOpen.value = false
+    weightDeleteConfirm.value = false
+  },
+)
 const copyOpen = ref(false)
 const copyTarget = ref(localDate())
 const copySource = ref('')
@@ -139,6 +182,8 @@ watch(
     editing.value = undefined
     deleting.value = undefined
     copyOpen.value = false
+    weightOpen.value = false
+    weightDeleteConfirm.value = false
   },
 )
 const monthPickerOpen = ref(false)
@@ -329,11 +374,22 @@ function remove() {
           </div>
         </div>
         <div class="records-summary-actions">
+          <button
+            v-if="dayBodyWeight !== undefined"
+            type="button"
+            class="body-weight"
+            :aria-label="`體重 ${dayBodyWeight} 公斤`"
+            :disabled="order.editing || !store.canWrite"
+            @click="openBodyWeight"
+          >
+            {{ dayBodyWeight }} kg
+          </button>
           <p class="muted progress">{{ completed }} / {{ store.dayWorkouts.length }} 項完成</p>
           <ActionMenu
             v-if="!order.editing"
             label="當日選單"
             :items="[
+              { label: '輸入體重', action: openBodyWeight, disabled: !store.canWrite },
               {
                 label: '編輯順序',
                 action: order.start,
@@ -424,6 +480,55 @@ function remove() {
         </article>
       </div>
     </section>
+    <FixedModal
+      v-if="weightOpen"
+      panel-tag="form"
+      label="輸入體重"
+      @close="weightOpen = false"
+      @submit="saveBodyWeight"
+    >
+      <template #header
+        ><h2>輸入體重</h2>
+        <button type="button" class="icon-button" aria-label="關閉" @click="weightOpen = false">
+          ×
+        </button></template
+      >
+      <template #body>
+        <label class="field"
+          >體重（kg）<input
+            v-model="bodyWeightInput"
+            type="number"
+            min="0.1"
+            max="1000"
+            step="any"
+            inputmode="decimal"
+            required
+        /></label>
+        <p v-if="weightError" role="alert" class="error">{{ weightError }}</p>
+      </template>
+      <template #footer>
+        <div :class="dayBodyWeight !== undefined ? 'two-fields' : 'stack'">
+          <button
+            v-if="dayBodyWeight !== undefined"
+            type="button"
+            class="ui-button ui-button--danger"
+            @click="weightDeleteConfirm = true"
+          >
+            刪除
+          </button>
+          <button type="submit" class="ui-button ui-button--primary">儲存</button>
+        </div>
+      </template>
+    </FixedModal>
+    <ConfirmDialog
+      v-if="weightDeleteConfirm"
+      title="刪除體重"
+      message="刪除這天的體重？"
+      confirm-label="刪除"
+      tone="danger"
+      @cancel="weightDeleteConfirm = false"
+      @confirm="deleteBodyWeight"
+    />
     <FixedModal
       v-if="monthPickerOpen"
       panel-tag="form"
@@ -614,6 +719,17 @@ function remove() {
   gap: 2px;
   white-space: nowrap;
   min-width: 0;
+}
+.body-weight {
+  border: 0;
+  font-family: inherit;
+  padding: 3px 6px;
+  margin-right: 4px;
+  border-radius: 6px;
+  background: var(--color-primary-light);
+  color: var(--color-text);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
 }
 .records-summary-actions :deep(.icon-button) {
   width: 32px;
